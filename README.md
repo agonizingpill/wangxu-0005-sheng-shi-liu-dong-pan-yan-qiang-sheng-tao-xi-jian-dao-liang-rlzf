@@ -22,7 +22,7 @@ curl -fsS http://127.0.0.1:18424/openapi.json
 | `admin` | `admin-wangxu-demo` | 配工位，确认配额，查审计 |
 | `viewer` | `viewer-wangxu-demo` | 查场次、日账、预测、工位和配额 |
 
-向 `POST /auth/login` 提交 JSON 字段 `username` 与 `password`，后续请求使用 `Authorization: Bearer <access_token>`。角色枚举见 `001_core.sql`、`core/access.py` 与领域路由。计划状态见 `030_station_quotas.sql` 与 `bookings.py`，开放与关闭规则见 `010_tour_calendar.sql`、`contracts.py`、`demand_series.py`。
+向 `POST /auth/login` 提交 JSON 字段 `username` 与 `password`，后续请求使用 `Authorization: Bearer <access_token>`。角色枚举见 `001_core.sql`、`core/access.py` 与领域路由。计划状态见 `030_station_quotas.sql` 与 `bookings.py`，开放与关闭规则见 `010_tour_calendar.sql`、`contracts.py`、`demand_series.py`，借样授权与作废见 `040_sample_shares.sql`、`sample_shares.py`、`forecasts.py`。
 
 ## 11 月 17 日排班
 
@@ -38,3 +38,17 @@ curl -fsS http://127.0.0.1:18424/openapi.json
 模型按营业日推进 Holt 水平和阻尼趋势。每天先预测下一开放日，再用实测到量更新水平与趋势。留最新 3 个开放日做逐日前推检验。早期数据用扩展窗口单步平均绝对误差选参数，近 3 日最大正向误差向上取整作为件数预留。计划需要的件数等于预测向上取整加预留。每个工位只允许完整的运行批次，容量为 `floor(班次可用分钟 / 每筐分钟) × 每筐件数`，预约的预占分钟按整筐向上取整。
 
 历史卡采用确定性演示数据，两个明确关闭日不进入序列，实测零计入序列。缺日、缺到量和已统计的目标日拒绝新建预测。拟合数据快照随任务持久化，记录原始日期和件数。配额总数要覆盖 50 件且不得超过工位能力，确认后保留只读结论。
+
+## 借样报量
+
+新场次自有开洗日实收不足 12 天时仍可提交预测：按开洗日序号向领队授权的已结束场次借样，取同一序号实收的均值把序列补足到 12 个开放日。停洗日不占序号，实收 0 件照常计入均值。样本在接单时随快照固定并逐条留档（`estimate_samples`），任何一个序号凑不到授权样本就拒单。自有实收够 12 天的场次不借样，流程与原来一致。
+
+| 接口 | 角色 | 说明 |
+|---|---|---|
+| `POST /stops/{id}/sample-authorization` | admin | 授权该已结束场次出借样本（幂等） |
+| `DELETE /stops/{id}/sample-authorization` | admin | 撤权，并作废用过该站样本且未出数的单 |
+| `GET /stops/{id}/sample-authorization` | 任意登录 | 查授权状态、经办人和时间 |
+
+撤权与出数以入账先后为准：两边都靠行锁排队，先提交的一方生效。撤权后未出数的借样单置为 `void` 且不可恢复，worker 跑到这些单时记为失败；已出数的单和配额计划照常。重新授权后同一目标日可另开新单，作废的旧单保留原结论可查。`GET /estimates/{id}` 返回 `status`（`pending`/`succeeded`/`failed`/`void`）与 `sample_sources`（样本借自哪些场次、覆盖哪些序号）；`GET /stops/{id}/estimates` 列表同样带 `status` 与是否借样。
+
+种子数据里的 `JX-NANHU-OCT`（2026 年 10 月 5–24 日，18 个开洗日实收，含 1 天 0 件、2 天停洗）已预置授权，可直接给新站借样。

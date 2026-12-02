@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 from core.errors import DomainError
+from domain.sample_shares import borrowed_sample
 
 MIN_OPEN_DAYS = 12
 
@@ -29,6 +30,19 @@ def snapshot(conn, stop, target_on):
         if observed["is_open"] and count is None:
             raise DomainError(409, f"Open day {date.isoformat()} still needs its arrival count")
         data.append({"date": date.isoformat(), "open": observed["is_open"], "sleeves": count})
-    if sum(row["open"] for row in data) < MIN_OPEN_DAYS:
-        raise DomainError(409, f"At least {MIN_OPEN_DAYS} observed open days are needed")
-    return data
+    open_days = sum(row["open"] for row in data)
+    if open_days >= MIN_OPEN_DAYS:
+        return {"history": data, "samples": []}
+    lent = borrowed_sample(conn, stop["id"], range(open_days + 1, MIN_OPEN_DAYS + 1))
+    history = list(data)
+    samples = []
+    for seq, entry in lent.items():
+        history.append({
+            "date": None, "open": True, "borrowed": True,
+            "sample_seq": seq, "sleeves": entry["mean"],
+        })
+        samples.extend(
+            {"seq_no": seq, "donor_stop_id": donor, "received_sleeves": received}
+            for donor, received in entry["donors"]
+        )
+    return {"history": history, "samples": samples}

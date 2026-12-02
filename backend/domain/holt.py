@@ -30,7 +30,7 @@ def workload(history):
     for i in range(validation, len(counts)):
         prediction = one_step(counts[:i], *selected)
         tests.append({
-            "date": open_days[i]["date"], "actual": counts[i],
+            "date": open_days[i].get("date") or f"sample-{i + 1}", "actual": counts[i],
             "forecast": round(prediction, 2), "residual": round(counts[i] - prediction, 2),
         })
     reserve = ceil(max(0.0, *(row["residual"] for row in tests)))
@@ -39,6 +39,7 @@ def workload(history):
         "algorithm": "Holt damped trend",
         "alpha": alpha, "beta": beta, "damping": damping,
         "history_open_days": len(counts), "history_closed_days": len(history) - len(counts),
+        "borrowed_open_days": sum(1 for row in open_days if row.get("borrowed")),
         "rolling_tuning_mae": round(tuning_error(selected), 2),
         "recent_validation_mae": round(mean(abs(row["residual"]) for row in tests), 2),
         "validation": tests,

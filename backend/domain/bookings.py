@@ -42,6 +42,8 @@ def pending_day(conn, stop_id, target_on):
 
 def open_plan(conn, estimate_id, user_id):
     forecast = estimate(conn, estimate_id)
+    if forecast["status"] == "void":
+        raise DomainError(409, "The estimate was voided when a lender withdrew its sample")
     if forecast["job_status"] != "succeeded":
         raise DomainError(409, "Wait for the workload estimate to complete")
     stop(conn, forecast["stop_id"], lock=True)
